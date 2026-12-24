@@ -14,7 +14,7 @@ h1{font-size:20px}.row{display:flex;gap:10px;align-items:center;background:var(-
 .row>span{flex:1}.row img{width:44px;border-radius:3px}.sub{color:var(--sub);font-size:13px}
 .big{display:block;width:min(70%,300px);margin:auto;border-radius:4.5%}
 #hold{width:100%;margin:12px 0;border:2px solid var(--ac);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;background:linear-gradient(var(--ac),var(--ac)) no-repeat left/0 100% var(--card)}
-#hold.on{background-size:100% 100%;transition:background-size 1s linear}
+#hold.on{background-size:100% 100%;transition:background-size .8s linear}
 .ng{color:var(--ng)}#msg{position:sticky;bottom:8px;text-align:center;color:var(--ac);font-weight:600}
 .top{position:sticky;top:0;z-index:2;background:var(--bg);padding:env(safe-area-inset-top) 0 6px}
 .top h1{margin:6px 0;font-size:18px}.tabs{display:flex;gap:4px}.tabs button{flex:1;padding:7px}
@@ -168,11 +168,22 @@ function render(){
 function holdSetup(c){
   const b=$('#hold');let timer,y;
   const stop=()=>{clearTimeout(timer);b.classList.remove('on')};
-  b.onpointerdown=e=>{y=e.clientY;b.classList.add('on');timer=setTimeout(()=>{c.bought=!c.bought;save();render();say('切り替えました')},1000)};
+  b.onpointerdown=e=>{y=e.clientY;b.classList.add('on');timer=setTimeout(()=>{c.bought=!c.bought;save();render();say('切り替えました')},800)};
   b.onpointerup=b.onpointercancel=b.onpointerleave=stop;
   b.onpointermove=e=>{if(Math.abs(e.clientY-y)>10)stop()};
   b.oncontextmenu=e=>e.preventDefault();
 }
+
+// 右スワイプで一つ前の画面へ
+let start=null;
+document.addEventListener('touchstart',e=>{const t=e.touches[0];start=e.touches.length===1&&!e.target.closest('input,textarea,#hold')?{x:t.clientX,y:t.clientY}:null},{passive:true});
+document.addEventListener('touchend',e=>{
+  if(!start)return;
+  const t=e.changedTouches[0],dx=t.clientX-start.x,dy=Math.abs(t.clientY-start.y);start=null;
+  if(dx<80||dy>dx/2||!view.deck)return;
+  if(view.card!==undefined)delete view.card;else view={};
+  render();
+},{passive:true});
 
 let armed;
 document.onclick=async e=>{
