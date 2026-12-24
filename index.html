@@ -157,13 +157,13 @@ function render(){
     <p><button class="ng" data-a="deldeck">このデッキを削除</button></p>`;
   }else{
     h=`<button data-a="back">戻る</button><h1>${esc(c.ja)}</h1><img class="big" src="${esc(c.img)}" alt="${esc(c.ja)}">
+    <button id="hold">長押しで${c.bought?'未購入に戻す':'購入済みにする'}</button>
     <p class="sub">${esc(c.setName)} #${esc(c.num)}${c.lang==='ja'?'':'（日本語画像なし）'}</p>
     <button data-a="maybe">${c.maybe?'「検討中」から戻す':'「検討中」に移動'}</button>
     <button data-a="cover" ${d.cover===c.en?'disabled':''}>${d.cover===c.en?'リストイメージに設定中':'リストイメージに設定'}</button>
     <button data-a="prints">絵違い・他のセットを表示</button><div id="prints"></div>
     <a class="link" target="_blank" rel="noopener" href="https://whisper.wisdom-guild.net/card/${encodeURIComponent(c.en.split(' // ')[0]).replace(/%20/g,'+')}/">Wisdom Guildでこのカードを見る</a>
     <p>状態: <b>${c.bought?'購入済み':'未購入'}</b></p>
-    <button id="hold">長押しで${c.bought?'未購入に戻す':'購入済みにする'}</button>
     <p>枚数 <button data-a="qty" data-v="-1">−</button> <b>${c.qty}</b> <button data-a="qty" data-v="1">＋</button> <button class="ng" data-a="delcard">削除</button></p>`;
   }
   $('#app').innerHTML=h;
