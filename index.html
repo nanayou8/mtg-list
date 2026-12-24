@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MTG買い物">
+<title>MTG買い物リスト</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef1f0;--card:#fff;--ink:#17211f;--sub:#62706d;--ac:#1f6f5c;--ng:#a83232}
+@media(prefers-color-scheme:dark){:root{--bg:#101615;--card:#1b2422;--ink:#e8efed;--sub:#97a6a2;--ac:#4fbf9f;--ng:#ee8080}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,sans-serif;padding:env(safe-area-inset-top) 12px calc(24px + env(safe-area-inset-bottom))}
+button,input,textarea,{font:inherit;font-size:16px;border:1px solid #8886;border-radius:8px;padding:10px 12px;background:var(--card);color:var(--ink)}
+input,textarea{box-sizing:border-box;width:100%;margin:4px 0}
+h1{font-size:20px}.row{display:flex;gap:10px;align-items:center;background:var(--card);padding:8px;margin:6px 0;border-radius:8px}
+.row>span{flex:1}.row img{width:44px;border-radius:3px}.sub{color:var(--sub);font-size:13px}
+.big{display:block;width:min(70%,300px);margin:auto;border-radius:4.5%}
+#hold{width:100%;margin:12px 0;border:2px solid var(--ac);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;background:linear-gradient(var(--ac),var(--ac)) no-repeat left/0 100% var(--card)}
+#hold.on{background-size:100% 100%;transition:background-size 1s linear}
+.ng{color:var(--ng)}#msg{position:sticky;bottom:8px;text-align:center;color:var(--ac);font-weight:600}
+.top{position:sticky;top:0;z-index:2;background:var(--bg);padding:env(safe-area-inset-top) 0 6px}
+.top h1{margin:6px 0;font-size:18px}.tabs{display:flex;gap:4px}.tabs button{flex:1;padding:7px}
+.tabs .sel{background:var(--ac);color:var(--bg);font-weight:700}
+.curve{display:flex;gap:4px;align-items:flex-end;text-align:center;font-size:11px;background:var(--card);border-radius:8px;padding:6px;margin:6px 0}
+.curve div{flex:1}.curve i{display:block;background:var(--ac);border-radius:2px}
+h3{font-size:14px;margin:14px 0 6px;padding-bottom:3px;border-bottom:2px solid var(--ac);display:flex;justify-content:space-between}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+@media(min-width:600px){.grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}}
+.tile{position:relative;text-align:center;font-size:11px}
+.tile img{width:100%;aspect-ratio:5/7;display:block;border-radius:5%}
+.tile b{display:block;font-size:13px}.tile.done img{filter:grayscale(1) brightness(.55)}
+.tile.done b{color:var(--ac)}
+</style></head><body>
+<div id="app"></div><div id="msg" role="status"></div>
+<script>
+const KEY='mtgshop1';
+let S={decks:[]};
+try{S=JSON.parse(localStorage.getItem(KEY))||S}catch(e){}
+let view={},prints=[];
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){say('保存に失敗しました')}};
+const say=t=>{$('#msg').textContent=t};
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const deck=()=>S.decks.find(d=>d.id===view.deck);
+
+async function sf(q){
+  let url='https://api.scryfall.com/cards/search?unique=prints&order=released&q='+encodeURIComponent(q),out=[];
+  while(url){
+    await wait(550);
+    const r=await fetch(url);
+    if(r.status===404)break;
+    if(!r.ok)throw new Error('Scryfallに接続できません');
+    const j=await r.json();out.push(...j.data);url=j.has_more?j.next_page:null;
+  }
+  return out;
+}
+const pick=c=>{const f=c.card_faces||[];return{
+  en:c.name,
+  ja:c.lang==='ja'?(c.printed_name||f.map(x=>x.printed_name||x.name).join(' // ')||c.name):c.name,
+  img:(c.image_uris||f[0]?.image_uris||{}).normal||'',
+  type:(c.type_line||f[0]?.type_line||'').split(' // ')[0],cmc:c.cmc??f[0]?.cmc??0,
+  set:c.set.toUpperCase(),setName:c.set_name,num:c.collector_number,lang:c.lang}};
+
+const TYPES=[['Creature','クリーチャー'],['Instant','インスタント'],['Sorcery','ソーサリー'],['Enchantment','エンチャント'],['Artifact','アーティファクト'],['Planeswalker','プレインズウォーカー'],['Battle','バトル'],['Land','土地']];
+const rank=c=>{const t=c.type||'',has=n=>t.includes(TYPES[n][0]);if(has(0))return 0;if(has(7))return 7;const i=TYPES.findIndex((x,n)=>has(n));return i<0?8:i};
+
+// 以前に登録したカードの種別とマナコストを補う
+async function fill(d){
+  const need=d.cards.filter(c=>c.type===undefined);
+  if(!need.length)return;
+  try{
+    for(let i=0;i<need.length;i+=75){
+      const part=need.slice(i,i+75);
+      const r=await fetch('https://api.scryfall.com/cards/collection',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({identifiers:part.map(c=>({name:c.en.split(' // ')[0]}))})});
+      if(!r.ok)throw 0;
+      for(const x of (await r.json()).data){
+        const p=pick(x);
+        for(const c of part)if(c.en===p.en){c.type=p.type;c.cmc=p.cmc}
+      }
+      await wait(550);
+    }
+    for(const c of need)c.type??='';
+    save();
+    if(deck()===d&&view.card===undefined)render();
+  }catch(e){say('並べ替え用の情報を取得できませんでした')}
+}
+
+async function find(name,set,num){
+  const exact='!"'+name.replace(/"/g,'')+'"';
+  let hit=(await sf(exact+' include:multilingual game:paper (lang:ja or lang:en)'));
+  if(!hit.length)return null;
+  const en=hit[0].name;
+  if(!hit.some(c=>c.lang==='ja'))hit=await sf('!"'+en+'" include:multilingual game:paper (lang:ja or lang:en)');
+  const same=set?hit.filter(c=>c.set===set.toLowerCase()&&(!num||c.collector_number===num)):[];
+  const pool=same.length?same:hit;
+  return pick(pool.find(c=>c.lang==='ja'&&c.image_status!=='placeholder')||pool[0]);
+}
+
+async function addLines(d,text){
+  const fail=[];
+  const lines=text.split('\n').map(l=>l.trim()).filter(l=>l&&!/^(deck|sideboard|commander|companion|about|name .*|デッキ|サイドボード|統率者|相棒)$/i.test(l));
+  for(const[i,line]of lines.entries()){
+    say(`読み込み中 ${i+1}/${lines.length}`);
+    const m=line.match(/^(?:SB:\s*)?(?:(\d+)\s*[x×枚]?\s+)?(.+?)(?:\s+\((\w+)\)(?:\s+(\S+))?)?(?:\s+\*F\*)?$/i);
+    const qty=+(m[1]||1),name=m[2].replace(/[《》]/g,'');
+    try{
+      const c=await find(name,m[3],m[4]);
+      if(!c){fail.push(line);continue}
+      const old=d.cards.find(x=>x.en===c.en);
+      if(old){old.qty+=qty;old.bought=false}else d.cards.push({...c,qty,bought:false});
+      save();
+    }catch(e){fail.push(line)}
+  }
+  render();
+  say(fail.length?'追加できなかった行: '+fail.join(' / '):'追加しました');
+}
+
+function render(){
+  say('');
+  const d=deck(),c=d?.cards[view.card];
+  let h='';
+  if(!d){
+    h=`<h1>デッキ</h1>`+S.decks.map(x=>`<div class="row" data-a="open" data-v="${x.id}"><span>${esc(x.name)}</span><span class="sub">残り${x.cards.filter(c=>!c.bought).reduce((n,c)=>n+c.qty,0)}枚</span></div>`).join('')+
+    `<h1>デッキをインポート</h1><input id="name" placeholder="デッキ名"><textarea id="list" rows="8" placeholder="4 稲妻&#10;2 Counterspell (MH2) 267"></textarea><button data-a="import">インポート</button>
+    <h1>設定</h1><textarea id="bk" rows="2" placeholder="バックアップ"></textarea><button data-a="export">書き出す</button> <button data-a="restore">復元する</button>`;
+  }else if(!c){
+    const tab=view.tab||'all';
+    const count=a=>a.reduce((n,c)=>n+c.qty,0);
+    const tile=([c,i])=>`<div class="tile ${c.bought?'done':''}" data-a="card" data-v="${i}">${c.img?`<img src="${esc(c.img)}" alt="${esc(c.ja)}">`:esc(c.ja)}<b>×${c.qty}${c.bought?' 済':''}</b></div>`;
+    const shown=d.cards.map((c,i)=>[c,i]).filter(([c])=>tab==='all'||c.bought===(tab==='done'))
+      .sort(([x],[y])=>rank(x)-rank(y)||(x.cmc||0)-(y.cmc||0)||x.ja.localeCompare(y.ja,'ja'));
+    const sections=[...new Set(shown.map(([c])=>rank(c)))].map(r=>{
+      const g=shown.filter(([c])=>rank(c)===r);
+      return `<h3><span>${TYPES[r]?.[1]||'その他'}</span><span>${count(g.map(x=>x[0]))}枚</span></h3><div class="grid">${g.map(tile).join('')}</div>`;
+    }).join('')||'<p class="sub">該当するカードはありません</p>';
+    const curve=[0,1,2,3,4,5,6,7].map(m=>count(d.cards.filter(c=>rank(c)!==7&&Math.min(7,Math.floor(c.cmc||0))===m)));
+    const max=Math.max(1,...curve);
+    const tabs=[['all','すべて',d.cards],['todo','未購入',d.cards.filter(c=>!c.bought)],['done','購入済み',d.cards.filter(c=>c.bought)]]
+      .map(([k,t,a])=>`<button class="${tab===k?'sel':''}" data-a="tab" data-v="${k}">${t} ${count(a)}</button>`).join('');
+    h=`<div class="top"><button data-a="home">戻る</button><h1>${esc(d.name)}</h1><div class="tabs">${tabs}</div></div>
+    <div class="curve">${curve.map((n,m)=>`<div>${n}<i style="height:${n/max*40}px"></i>${m===7?'7+':m}</div>`).join('')}</div>${sections}
+    <textarea id="list" rows="2" placeholder="カードを追加（例: 2 稲妻）"></textarea><button data-a="add">追加</button>
+    <p><button class="ng" data-a="deldeck">このデッキを削除</button></p>`;
+  }else{
+    h=`<button data-a="back">戻る</button><h1>${esc(c.ja)}</h1><img class="big" src="${esc(c.img)}" alt="${esc(c.ja)}">
+    <p class="sub">${esc(c.setName)} #${esc(c.num)}${c.lang==='ja'?'':'（日本語画像なし）'}</p>
+    <button data-a="prints">絵違い・他のセットを表示</button><div id="prints"></div>
+    <p>状態: <b>${c.bought?'購入済み':'未購入'}</b></p>
+    <button id="hold">長押しで${c.bought?'未購入に戻す':'購入済みにする'}</button>
+    <p>枚数 <button data-a="qty" data-v="-1">−</button> <b>${c.qty}</b> <button data-a="qty" data-v="1">＋</button> <button class="ng" data-a="delcard">削除</button></p>`;
+  }
+  $('#app').innerHTML=h;
+  if(c)holdSetup(c);else if(d)fill(d)
+}
+
+function holdSetup(c){
+  const b=$('#hold');let timer,y;
+  const stop=()=>{clearTimeout(timer);b.classList.remove('on')};
+  b.onpointerdown=e=>{y=e.clientY;b.classList.add('on');timer=setTimeout(()=>{c.bought=!c.bought;save();render();say('切り替えました')},1000)};
+  b.onpointerup=b.onpointercancel=b.onpointerleave=stop;
+  b.onpointermove=e=>{if(Math.abs(e.clientY-y)>10)stop()};
+  b.oncontextmenu=e=>e.preventDefault();
+}
+
+let armed;
+document.onclick=async e=>{
+  const el=e.target.closest('[data-a]');if(!el)return;
+  const a=el.dataset.a,v=el.dataset.v,d=deck(),c=d?.cards[view.card];
+  if(a.startsWith('del')||a==='restore'){
+    if(armed!==el){armed=el;el.textContent='もう一度押すと実行';return}
+  }
+  if(a==='open'){view={deck:v};scrollTo(0,0)}
+  else if(a==='home')view={};
+  else if(a==='tab')view.tab=v;
+  else if(a==='card')view.card=+v;
+  else if(a==='back')delete view.card;
+  else if(a==='qty'){const n=Math.max(1,c.qty+ +v);if(n>c.qty)c.bought=false;c.qty=n}
+  else if(a==='delcard'){d.cards.splice(view.card,1);delete view.card}
+  else if(a==='deldeck'){S.decks=S.decks.filter(x=>x!==d);view={}}
+  else if(a==='export'){$('#bk').value=JSON.stringify(S);$('#bk').select();return say('全文をコピーしてメモなどに保存してください')}
+  else if(a==='restore'){try{const j=JSON.parse($('#bk').value);if(!Array.isArray(j.decks))throw 0;S=j}catch(x){return say('バックアップの形式が違います')}}
+  else if(a==='import'||a==='add'){
+    const text=$('#list').value;if(!text.trim())return say('カードリストを入力してください');
+    let t=d;
+    if(!t){t={id:String(Date.now()),name:$('#name').value.trim()||'新しいデッキ',cards:[]};S.decks.push(t);view={deck:t.id}}
+    el.disabled=true;return addLines(t,text);
+  }
+  else if(a==='prints'){
+    say('検索中');
+    try{
+      const all=await sf('!"'+c.en+'" include:multilingual game:paper (lang:ja or lang:en)');
+      const m=new Map();
+      for(const p of all){const k=p.set+p.collector_number;if(!m.has(k)||p.lang==='ja')m.set(k,p)}
+      prints=[...m.values()].map(pick);
+      if(deck()?.cards[view.card]!==c)return;
+      $('#prints').innerHTML=prints.map((p,i)=>`<div class="row" data-a="use" data-v="${i}"><img loading="lazy" src="${esc(p.img)}" alt=""><span>${esc(p.setName)} #${esc(p.num)}<br><span class="sub">${p.lang==='ja'?'日本語':'英語'}</span></span></div>`).join('');
+      say('');
+    }catch(x){say(x.message)}
+    return;
+  }
+  else if(a==='use')Object.assign(c,prints[+v]);
+  save();render();
+};
+render();
+</script></body></html>
