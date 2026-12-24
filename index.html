@@ -31,6 +31,7 @@ h3{font-size:14px;margin:14px 0 6px;padding-bottom:3px;border-bottom:2px solid v
 button{min-height:46px;min-width:56px;padding:10px 16px;font-size:16px;font-weight:600;border-radius:12px;margin:4px 0;touch-action:manipulation}
 .tabs button{min-width:0;padding:8px 4px;font-size:15px}
 #hold{min-height:62px;font-size:17px;border-radius:14px}
+.row .cover{flex:none;width:88px;height:64px;object-fit:cover;border-radius:6px;background:#8883}
 </style></head><body>
 <div id="app"></div><div id="msg" role="status"></div>
 <script>
@@ -117,13 +118,19 @@ async function addLines(d,text){
   say(fail.length?'追加できなかった行: '+fail.join(' / '):'追加しました');
 }
 
+function thumb(d){
+  const c=d.cards.find(c=>c.en===d.cover);
+  return c?.img?`<img class="cover" src="${esc(c.img.replace('/normal/','/art_crop/'))}" alt="">`:'<span class="cover"></span>';
+}
+
 function render(){
   say('');
   const d=deck(),c=d?.cards[view.card];
   let h='';
   if(!d){
-    h=`<h1>デッキ</h1>`+S.decks.map(x=>`<div class="row" data-a="open" data-v="${x.id}"><span>${esc(x.name)}</span><span class="sub">残り${x.cards.filter(c=>!c.bought).reduce((n,c)=>n+c.qty,0)}枚</span></div>`).join('')+
-    `<h1>デッキをインポート</h1><input id="name" placeholder="デッキ名"><textarea id="list" rows="8" placeholder="4 稲妻&#10;2 Counterspell (MH2) 267"></textarea><button data-a="import">インポート</button>
+    h=`<h1>デッキ</h1>`+S.decks.map(x=>`<div class="row" data-a="open" data-v="${x.id}">${thumb(x)}<span>${esc(x.name)}</span><span class="sub">残り${x.cards.filter(c=>!c.bought).reduce((n,c)=>n+c.qty,0)}枚</span></div>`).join('')+
+    `<h1>リストを作成</h1><input id="newname" placeholder="リスト名"><button data-a="create">リストを作成</button>
+    <h1>デッキをインポート</h1><input id="name" placeholder="デッキ名"><textarea id="list" rows="8" placeholder="4 稲妻&#10;2 Counterspell (MH2) 267"></textarea><button data-a="import">インポート</button>
     <h1>設定</h1><textarea id="bk" rows="2" placeholder="バックアップ"></textarea><button data-a="export">書き出す</button> <button data-a="restore">復元する</button>`;
   }else if(!c){
     const tab=view.tab||'all';
@@ -140,12 +147,15 @@ function render(){
     const tabs=[['all','すべて',d.cards],['todo','未購入',d.cards.filter(c=>!c.bought)],['done','購入済み',d.cards.filter(c=>c.bought)]]
       .map(([k,t,a])=>`<button class="${tab===k?'sel':''}" data-a="tab" data-v="${k}">${t} ${count(a)}</button>`).join('');
     h=`<div class="top"><button data-a="home">戻る</button><h1>${esc(d.name)}</h1><div class="tabs">${tabs}</div></div>
-    <div class="curve">${curve.map((n,m)=>`<div>${n}<i style="height:${n/max*40}px"></i>${m===7?'7+':m}</div>`).join('')}</div>${sections}
-    <textarea id="list" rows="2" placeholder="カードを追加（例: 2 稲妻）"></textarea><button data-a="add">追加</button>
+    <div class="curve">${curve.map((n,m)=>`<div>${n}<i style="height:${n/max*40}px"></i>${m===7?'7+':m}</div>`).join('')}</div>
+    <textarea id="list" rows="2" placeholder="カードを追加（例: 2 稲妻）"></textarea><button data-a="add">カードを追加</button>
+    ${sections}
+    
     <p><button class="ng" data-a="deldeck">このデッキを削除</button></p>`;
   }else{
     h=`<button data-a="back">戻る</button><h1>${esc(c.ja)}</h1><img class="big" src="${esc(c.img)}" alt="${esc(c.ja)}">
     <p class="sub">${esc(c.setName)} #${esc(c.num)}${c.lang==='ja'?'':'（日本語画像なし）'}</p>
+    <button data-a="cover" ${d.cover===c.en?'disabled':''}>${d.cover===c.en?'リストイメージに設定中':'リストイメージに設定'}</button>
     <button data-a="prints">絵違い・他のセットを表示</button><div id="prints"></div>
     <p>状態: <b>${c.bought?'購入済み':'未購入'}</b></p>
     <button id="hold">長押しで${c.bought?'未購入に戻す':'購入済みにする'}</button>
@@ -173,6 +183,7 @@ document.onclick=async e=>{
   }
   if(a==='open'){view={deck:v};scrollTo(0,0)}
   else if(a==='home')view={};
+  else if(a==='create'){const t={id:String(Date.now()),name:$('#newname').value.trim()||'新しいリスト',cards:[]};S.decks.push(t);view={deck:t.id}}
   else if(a==='tab')view.tab=v;
   else if(a==='card')view.card=+v;
   else if(a==='back')delete view.card;
@@ -200,6 +211,7 @@ document.onclick=async e=>{
     }catch(x){say(x.message)}
     return;
   }
+  else if(a==='cover')d.cover=c.en;
   else if(a==='use')Object.assign(c,prints[+v]);
   save();render();
 };
