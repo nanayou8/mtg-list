@@ -32,6 +32,8 @@ button{min-height:46px;min-width:56px;padding:10px 16px;font-size:16px;font-weig
 .tabs button{min-width:0;padding:8px 4px;font-size:15px}
 #hold{min-height:62px;font-size:17px;border-radius:14px}
 .row .cover{flex:none;width:88px;height:64px;object-fit:cover;border-radius:6px;background:#8883}
+#app.turn{position:relative;z-index:2;min-height:100vh;background:var(--bg);box-shadow:0 0 0 12px var(--bg),-8px 0 24px 12px #0007;backface-visibility:hidden}
+#under{position:fixed;inset:0;z-index:1;overflow:hidden;pointer-events:none;background:var(--bg);padding:env(safe-area-inset-top) 12px 0}
 </style></head><body>
 <div id="app"></div><div id="msg" role="status"></div>
 <script>
@@ -65,7 +67,7 @@ const pick=c=>{const f=c.card_faces||[];return{
   set:c.set.toUpperCase(),setName:c.set_name,num:c.collector_number,lang:c.lang}};
 
 const TYPES=[['Creature','クリーチャー'],['Instant','インスタント'],['Sorcery','ソーサリー'],['Enchantment','エンチャント'],['Artifact','アーティファクト'],['Planeswalker','プレインズウォーカー'],['Battle','バトル'],['Land','土地']];
-const rank=c=>{const t=c.type||'',has=n=>t.includes(TYPES[n][0]);if(has(0))return 0;if(has(7))return 7;const i=TYPES.findIndex((x,n)=>has(n));return i<0?8:i};
+const rank=c=>{if(c.maybe)return 9;const t=c.type||'',has=n=>t.includes(TYPES[n][0]);if(has(0))return 0;if(has(7))return 7;const i=TYPES.findIndex((x,n)=>has(n));return i<0?8:i};
 
 // 以前に登録したカードの種別とマナコストを補う
 async function fill(d){
@@ -128,7 +130,7 @@ function render(){
   const d=deck(),c=d?.cards[view.card];
   let h='';
   if(!d){
-    h=`<h1>デッキ</h1>`+S.decks.map(x=>`<div class="row" data-a="open" data-v="${x.id}">${thumb(x)}<span>${esc(x.name)}</span><span class="sub">残り${x.cards.filter(c=>!c.bought).reduce((n,c)=>n+c.qty,0)}枚</span></div>`).join('')+
+    h=`<h1>デッキ</h1>`+S.decks.map(x=>`<div class="row" data-a="open" data-v="${x.id}">${thumb(x)}<span>${esc(x.name)}</span><span class="sub">残り${x.cards.filter(c=>!c.bought&&!c.maybe).reduce((n,c)=>n+c.qty,0)}枚</span></div>`).join('')+
     `<h1>リストを作成</h1><input id="newname" placeholder="リスト名"><button data-a="create">リストを作成</button>
     <h1>デッキをインポート</h1><input id="name" placeholder="デッキ名"><textarea id="list" rows="8" placeholder="4 稲妻&#10;2 Counterspell (MH2) 267"></textarea><button data-a="import">インポート</button>
     <h1>設定</h1><textarea id="bk" rows="2" placeholder="バックアップ"></textarea><button data-a="export">書き出す</button> <button data-a="restore">復元する</button>`;
@@ -136,15 +138,15 @@ function render(){
     const tab=view.tab||'all';
     const count=a=>a.reduce((n,c)=>n+c.qty,0);
     const tile=([c,i])=>`<div class="tile ${c.bought?'done':''}" data-a="card" data-v="${i}">${c.img?`<img src="${esc(c.img)}" alt="${esc(c.ja)}">`:esc(c.ja)}<b>×${c.qty}${c.bought?' 済':''}</b></div>`;
-    const shown=d.cards.map((c,i)=>[c,i]).filter(([c])=>tab==='all'||c.bought===(tab==='done'))
+    const shown=d.cards.map((c,i)=>[c,i]).filter(([c])=>tab==='all'||!c.maybe&&c.bought===(tab==='done'))
       .sort(([x],[y])=>rank(x)-rank(y)||(x.cmc||0)-(y.cmc||0)||x.ja.localeCompare(y.ja,'ja'));
     const sections=[...new Set(shown.map(([c])=>rank(c)))].map(r=>{
       const g=shown.filter(([c])=>rank(c)===r);
-      return `<h3><span>${TYPES[r]?.[1]||'その他'}</span><span>${count(g.map(x=>x[0]))}枚</span></h3><div class="grid">${g.map(tile).join('')}</div>`;
+      return `<h3><span>${r===9?'検討中':TYPES[r]?.[1]||'その他'}</span><span>${count(g.map(x=>x[0]))}枚</span></h3><div class="grid">${g.map(tile).join('')}</div>`;
     }).join('')||'<p class="sub">該当するカードはありません</p>';
-    const curve=[0,1,2,3,4,5,6,7].map(m=>count(d.cards.filter(c=>rank(c)!==7&&Math.min(7,Math.floor(c.cmc||0))===m)));
+    const curve=[0,1,2,3,4,5,6,7].map(m=>count(d.cards.filter(c=>!c.maybe&&rank(c)!==7&&Math.min(7,Math.floor(c.cmc||0))===m)));
     const max=Math.max(1,...curve);
-    const tabs=[['all','すべて',d.cards],['todo','未購入',d.cards.filter(c=>!c.bought)],['done','購入済み',d.cards.filter(c=>c.bought)]]
+    const tabs=[['all','すべて',d.cards.filter(c=>!c.maybe)],['todo','未購入',d.cards.filter(c=>!c.bought&&!c.maybe)],['done','購入済み',d.cards.filter(c=>c.bought&&!c.maybe)]]
       .map(([k,t,a])=>`<button class="${tab===k?'sel':''}" data-a="tab" data-v="${k}">${t} ${count(a)}</button>`).join('');
     h=`<div class="top"><button data-a="home">戻る</button><h1>${esc(d.name)}</h1><div class="tabs">${tabs}</div></div>
     <div class="curve">${curve.map((n,m)=>`<div>${n}<i style="height:${n/max*40}px"></i>${m===7?'7+':m}</div>`).join('')}</div>
@@ -155,6 +157,7 @@ function render(){
   }else{
     h=`<button data-a="back">戻る</button><h1>${esc(c.ja)}</h1><img class="big" src="${esc(c.img)}" alt="${esc(c.ja)}">
     <p class="sub">${esc(c.setName)} #${esc(c.num)}${c.lang==='ja'?'':'（日本語画像なし）'}</p>
+    <button data-a="maybe">${c.maybe?'「検討中」から戻す':'「検討中」に移動'}</button>
     <button data-a="cover" ${d.cover===c.en?'disabled':''}>${d.cover===c.en?'リストイメージに設定中':'リストイメージに設定'}</button>
     <button data-a="prints">絵違い・他のセットを表示</button><div id="prints"></div>
     <p>状態: <b>${c.bought?'購入済み':'未購入'}</b></p>
@@ -174,16 +177,50 @@ function holdSetup(c){
   b.oncontextmenu=e=>e.preventDefault();
 }
 
-// 右スワイプで一つ前の画面へ
-let start=null;
-document.addEventListener('touchstart',e=>{const t=e.touches[0];start=e.touches.length===1&&!e.target.closest('input,textarea,#hold')?{x:t.clientX,y:t.clientY}:null},{passive:true});
-document.addEventListener('touchend',e=>{
-  if(!start)return;
-  const t=e.changedTouches[0],dx=t.clientX-start.x,dy=Math.abs(t.clientY-start.y);start=null;
-  if(dx<80||dy>dx/2||!view.deck)return;
-  if(view.card!==undefined)delete view.card;else view={};
-  render();
+// 右スワイプでページをめくって戻る（半分を超えて離すと戻る）
+let sw=null,turning=false;
+const app=$('#app');
+document.addEventListener('touchstart',e=>{
+  const t=e.touches[0];
+  if(sw?.on)return finish(false);
+  sw=!turning&&e.touches.length===1&&view.deck&&!e.target.closest('input,textarea,#hold')?{x:t.clientX,y:t.clientY,p:0}:null;
 },{passive:true});
+document.addEventListener('touchmove',e=>{
+  if(!sw)return;
+  const t=e.touches[0],dx=t.clientX-sw.x,dy=Math.abs(t.clientY-sw.y);
+  if(!sw.on){
+    if(dy>12&&dy>dx||dx<-12){sw=null;return}
+    if(dx<30||dx<dy*2)return;
+    begin();
+  }
+  e.preventDefault();
+  sw.p=Math.max(0,Math.min(1,(t.clientX-sw.x)/innerWidth));
+  turn(sw.p);
+},{passive:false});
+document.addEventListener('touchend',()=>{if(sw?.on)finish(sw.p>.5);else sw=null});
+document.addEventListener('touchcancel',()=>{if(sw?.on)finish(false);else sw=null});
+
+// めくる下に見える一つ前の画面を用意する
+function begin(){
+  const now=view,prev=view.card!==undefined?{...view,card:undefined}:{},y=prev.deck?view.y||0:0;
+  const nodes=[...app.childNodes],under=document.createElement('div');
+  view=prev;render();
+  under.id='under';under.innerHTML=`<div style="margin-top:${-y}px">${app.innerHTML}</div>`;
+  app.replaceChildren(...nodes);view=now;
+  document.body.append(under);
+  app.classList.add('turn');
+  app.style.transformOrigin=`right ${scrollY+innerHeight/2}px`;
+  Object.assign(sw,{on:true,under,prev,py:y});
+}
+function turn(p){app.style.transform=`perspective(1400px) rotateY(${Math.acos(1-p)}rad)`}
+function finish(back){
+  const g=sw;sw=null;turning=true;
+  app.style.transition='transform .25s';turn(back?1:0);
+  setTimeout(()=>{
+    app.classList.remove('turn');app.style.cssText='';g.under.remove();turning=false;
+    if(back){view=g.prev;render();scrollTo(0,g.py)}
+  },260);
+}
 
 let armed;
 document.onclick=async e=>{
@@ -196,7 +233,7 @@ document.onclick=async e=>{
   else if(a==='home')view={};
   else if(a==='create'){const t={id:String(Date.now()),name:$('#newname').value.trim()||'新しいリスト',cards:[]};S.decks.push(t);view={deck:t.id}}
   else if(a==='tab')view.tab=v;
-  else if(a==='card')view.card=+v;
+  else if(a==='card'){view.card=+v;view.y=scrollY}
   else if(a==='back')delete view.card;
   else if(a==='qty'){const n=Math.max(1,c.qty+ +v);if(n>c.qty)c.bought=false;c.qty=n}
   else if(a==='delcard'){d.cards.splice(view.card,1);delete view.card}
@@ -223,6 +260,7 @@ document.onclick=async e=>{
     return;
   }
   else if(a==='cover')d.cover=c.en;
+  else if(a==='maybe')c.maybe=!c.maybe;
   else if(a==='use')Object.assign(c,prints[+v]);
   save();render();
 };
