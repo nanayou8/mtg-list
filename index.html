@@ -179,7 +179,7 @@ function holdSetup(c){
   b.oncontextmenu=e=>e.preventDefault();
 }
 
-// 右スワイプで画面を横にずらして戻る（半分を超えて離すと戻る）
+// 右スワイプで画面を横にずらして戻る（3分の1を超えて離すと戻る）
 let sw=null,turning=false;
 const app=$('#app');
 document.addEventListener('touchstart',e=>{
@@ -199,7 +199,7 @@ document.addEventListener('touchmove',e=>{
   sw.p=Math.max(0,Math.min(1,(t.clientX-sw.x)/innerWidth));
   turn(sw.p);
 },{passive:false});
-document.addEventListener('touchend',()=>{if(sw?.on)finish(sw.p>.5);else sw=null});
+document.addEventListener('touchend',()=>{if(sw?.on)finish(sw.p>1/3);else sw=null});
 document.addEventListener('touchcancel',()=>{if(sw?.on)finish(false);else sw=null});
 
 // ずらした下に見える一つ前の画面を用意する
